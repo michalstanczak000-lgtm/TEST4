@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <title>Mines Game - Pełna Funkcjonalność</title>
+    <style>
+        :root { --bg-color: #16182c; --panel-color: #202241; --accent-gold: #ffb703; --accent-blue: #3b82f6; --green: #2a9d8f; --red: #e63946; --purple: #8a2be2; --text-main: #ffffff; --text-muted: #8b8ea9; --input-bg: #2a2d56; }
+        body { background-color: var(--bg-color); color: var(--text-main); font-family: sans-serif; display: flex; flex-direction: column; align-items: center; padding: 20px; margin: 0; }
+        .game-wrapper { background-color: var(--panel-color); padding: 25px; border-radius: 16px; width: 100%; max-width: 460px; box-shadow: 0 12px 40px rgba(0,0,0,0.4); }
+        
+        /* Cele */
+        .goals-container { margin-bottom: 20px; display: flex; flex-direction: column; gap: 10px; }
+        .goal-bar { background: var(--input-bg); height: 10px; border-radius: 5px; overflow: hidden; }
+        .goal-fill { height: 100%; background: var(--accent-blue); width: 0%; transition: width 0.3s; }
+        .goal-text { font-size: 11px; color: var(--text-muted); display: flex; justify-content: space-between; }
+
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .balance-box { background: rgba(255,183,3,0.15); border: 1px dashed var(--accent-gold); padding: 6px 14px; border-radius: 20px; font-weight: 700; color: var(--accent-gold); }
+        
+        .setting-group { margin-bottom: 20px; }
+        .native-slider { width: 100%; cursor: pointer; }
+        .quick-btn { background: rgba(255,255,255,0.05); border: none; color: var(--text-muted); padding: 8px; border-radius: 20px; cursor: pointer; margin: 2px; }
+        .quick-btn.active { background: var(--accent-blue); color: white; }
+
+        .btn { width: 100%; padding: 15px; border: none; border-radius: 10px; font-weight: 700; cursor: pointer; margin-top: 5px; }
+        .btn-start { background: var(--accent-blue); }
+        .btn-cashout { background: var(--green); display: none; }
+        .btn-gamble { background: var(--purple); display: none; }
+        
+        #grid { display: grid; gap: 6px; margin-top: 20px; }
+        .cell { background: #2c2f5d; aspect-ratio: 1/1; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+        .cell.mine { background: var(--red); }
+        .cell.safe { background: var(--green); }
+    </style>
+</head>
+<body>
+
+<div class="game-wrapper">
+    <div class="header">
+        <h2>Mines Game</h2>
+        <div class="balance-box">SALDO: <span id="balance">50</span></div>
+    </div>
+
+    <div class="goals-container">
+        <div><div class="goal-text"><span>Cel: 500</span><span id="txt-goal1">10%</span></div><div class="goal-bar"><div id="bar-goal1" class="goal-fill"></div></div></div>
+        <div><div class="goal-text"><span>Cel: 5000</span><span id="txt-goal2">1%</span></div><div class="goal-bar"><div id="bar-goal2" class="goal-fill"></div></div></div>
+    </div>
+
+    <div class="setting-group">
+        <label>Mines: <input type="number" id="minesInput" value="3" style="width:40px"></label>
+        <div id="quick-btns">
+            <button class="quick-btn" onclick="setMines(1)">1</button>
+            <button class="quick-btn active" onclick="setMines(3)">3</button>
+            <button class="quick-btn" onclick="setMines(10)">10</button>
+        </div>
+    </div>
+
+    <div class="setting-group">
+        <label>Grid: <span id="gridText">5x5</span></label>
+        <input type="range" class="native-slider" min="2" max="10" value="5" oninput="changeGrid(this.value)">
+    </div>
+
+    <button class="btn btn-start" id="startBtn" onclick="startGame()">Graj</button>
+    <button class="btn btn-cashout" id="cashoutBtn" onclick="cashout()">Odbierz wygraną</button>
+    <button class="btn btn-gamble" id="gambleBtn" onclick="gamble5050()" style="display:none">Zaryzykuj 50/50 x2</button>
+
+    <div id="grid"></div>
+</div>
+
+<script>
+    let balance = 50; let gridSize = 5; let mines = 3; let minePositions = []; let gameActive = false;
+
+    function updateUI() {
+        document.getElementById('balance').innerText = balance;
+        const p1 = Math.min((balance / 500) * 100, 100);
+        const p2 = Math.min((balance / 5000) * 100, 100);
+        document.getElementById('bar-goal1').style.width = p1 + '%';
+        document.getElementById('txt-goal1').innerText = Math.floor(p1) + '%';
+        document.getElementById('bar-goal2').style.width = p2 + '%';
+        document.getElementById('txt-goal2').innerText = Math.floor(p2) + '%';
+    }
+
+    function changeGrid(val) { gridSize = val; document.getElementById('gridText').innerText = val+'x'+val; drawGrid(); }
+
+    function setMines(n) { mines = n; document.getElementById('minesInput').value = n; }
+
+    function drawGrid() {
+        const grid = document.getElementById('grid');
+        grid.style.gridTemplateColumns = `repeat(${gridSize}, 1fr)`;
+        grid.innerHTML = '';
+        for(let i=0; i<gridSize*gridSize; i++) {
+            const c = document.createElement('div');
+            c.className = 'cell';
+            c.onclick = () => handleCell(c, i);
+            grid.appendChild(c);
+        }
+    }
+
+    function startGame() {
+        if(balance < 10) return alert("Brak środków!");
+        balance -= 10; gameActive = true;
+        minePositions = [];
+        while(minePositions.length < mines) {
+            let pos = Math.floor(Math.random()*(gridSize*gridSize));
+            if(!minePositions.includes(pos)) minePositions.push(pos);
+        }
+        document.getElementById('startBtn').style.display = 'none';
+        document.getElementById('cashoutBtn').style.display = 'block';
+        updateUI();
+    }
+
+    function handleCell(c, i) {
+        if(!gameActive) return;
+        if(minePositions.includes(i)) {
+            c.classList.add('mine');
+            alert("BUM!"); gameActive = false;
+            document.getElementById('startBtn').style.display = 'block';
+            document.getElementById('cashoutBtn').style.display = 'none';
+        } else {
+            c.classList.add('safe');
+            document.getElementById('gambleBtn').style.display = 'block';
+        }
+    }
+
+    function cashout() {
+        balance += 20; // Przykładowa wygrana
+        gameActive = false;
+        document.getElementById('startBtn').style.display = 'block';
+        document.getElementById('cashoutBtn').style.display = 'none';
+        document.getElementById('gambleBtn').style.display = 'none';
+        updateUI();
+    }
+
+    function gamble5050() {
+        if(Math.random() > 0.5) {
+            balance += 20; alert("SUKCES! Podwojono.");
+        } else {
+            alert("PRZEGRAŁEŚ w ryzyku.");
+        }
+        gameActive = false;
+        document.getElementById('startBtn').style.display = 'block';
+        document.getElementById('gambleBtn').style.display = 'none';
+        document.getElementById('cashoutBtn').style.display = 'none';
+        updateUI();
+    }
+
+    updateUI(); drawGrid();
+</script>
+</body>
+</html>
